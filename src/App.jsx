@@ -13,7 +13,8 @@ import {
   AVATAR_COLORS,
   OPTION_STYLES,
   TIME_OPTIONS,
-  QUESTIONS
+  QUESTIONS,
+  buildShuffledQuestions
 } from './data/questions';
 import {
   BROKERS,
@@ -148,6 +149,7 @@ export default function App() {
   const studentRoomStateRef = useRef(null);
 
   // 單機溫習模式狀態
+  const [reviewQuestions, setReviewQuestions] = useState(() => buildShuffledQuestions('全部題目'));
   const [reviewQIndex, setReviewQIndex] = useState(0);
   const [reviewSelectedOpt, setReviewSelectedOpt] = useState(null);
   const [reviewScore, setReviewScore] = useState(0);
@@ -518,6 +520,7 @@ export default function App() {
     const current = hostStateRef.current;
     if (!current || current.questionIds.length === 0) return;
     clearAutoRevealTimer();
+    const shuffledIds = buildShuffledQuestions(current.unitFilter).map(q => q.id);
     const resetPlayers = current.players.map(p => ({
       ...p,
       score: 0,
@@ -531,6 +534,7 @@ export default function App() {
     ensureBgmIfEnabled();
     publishHostState({
       ...current,
+      questionIds: shuffledIds,
       phase: 'question',
       qIndex: 0,
       questionStartedAt: Date.now(),
@@ -845,7 +849,7 @@ export default function App() {
 
   // ==================== 單機溫習模式 ====================
 
-  const reviewQuestion = filteredQuestions[reviewQIndex];
+  const reviewQuestion = reviewQuestions[reviewQIndex];
 
   const handleReviewSelect = (idx) => {
     if (reviewSelectedOpt !== null) return;
@@ -860,7 +864,7 @@ export default function App() {
   };
 
   const handleReviewNext = () => {
-    if (reviewQIndex + 1 < filteredQuestions.length) {
+    if (reviewQIndex + 1 < reviewQuestions.length) {
       setReviewQIndex(reviewQIndex + 1);
       setReviewSelectedOpt(null);
     } else {
@@ -868,7 +872,8 @@ export default function App() {
     }
   };
 
-  const resetReview = () => {
+  const resetReview = (targetUnit = unitFilter) => {
+    setReviewQuestions(buildShuffledQuestions(targetUnit));
     setReviewQIndex(0);
     setReviewSelectedOpt(null);
     setReviewScore(0);
@@ -898,6 +903,11 @@ export default function App() {
   const hostSortedPlayers = useMemo(() => {
     if (!hostState?.players) return [];
     return [...hostState.players].sort((a, b) => b.score - a.score || a.no - b.no);
+  }, [hostState?.players]);
+
+  const hostPlayersByNo = useMemo(() => {
+    if (!hostState?.players) return [];
+    return [...hostState.players].sort((a, b) => a.no - b.no || a.name.localeCompare(b.name));
   }, [hostState?.players]);
 
   // 輔助計算（學生端）
@@ -1199,7 +1209,7 @@ export default function App() {
           <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs sm:text-sm font-bold">
-                {hostCurrentQ.unit} · 第 {hostState.qIndex + 1} / {hostState.questionIds.length} 題
+                {hostCurrentQ.sectionLabel || hostCurrentQ.unit} · 第 {hostState.qIndex + 1} / {hostState.questionIds.length} 題
               </span>
 
               <div className="flex items-center gap-3">
@@ -1251,6 +1261,46 @@ export default function App() {
                 </div>
               ))}
             </div>
+
+            {/* 全班即時作答情況（依學號排序） */}
+            {hostPlayersByNo.length > 0 && (
+              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                  <span className="text-slate-700">全班即時作答情況（依學號排序）</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-emerald-700">已作答：{hostState.answeredIds.length} 人</span>
+                    <span className="text-amber-700">
+                      未作答：{Math.max(0, hostPlayersByNo.length - hostState.answeredIds.length)} 人
+                    </span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                  {hostPlayersByNo.map(p => {
+                    const hasAnswered = hostState.answeredIds.includes(p.id);
+                    return (
+                      <div
+                        key={p.id}
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition ${
+                          hasAnswered
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-amber-50 border-amber-200 text-amber-800'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <span>{p.avatar}</span>
+                          <span className="truncate">{p.no}號 {p.name}</span>
+                        </span>
+                        <span className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] ${
+                          hasAnswered ? 'bg-emerald-200/80 text-emerald-900' : 'bg-amber-200/80 text-amber-900'
+                        }`}>
+                          {hasAnswered ? '已作答 ✓' : '未作答'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1332,6 +1382,47 @@ export default function App() {
             <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-100 text-sm text-indigo-900">
               <span className="font-bold">教師講解解析：</span>{hostCurrentQ.explain}
             </div>
+
+            {/* 本題全班作答明細（依學號排序） */}
+            {hostPlayersByNo.length > 0 && (
+              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2.5">
+                <div className="text-xs font-bold text-slate-700">本題全班作答明細（依學號排序）</div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                  {hostPlayersByNo.map(p => {
+                    const answered = hostState.answeredIds.includes(p.id);
+                    const statusLabel = !answered
+                      ? '未作答'
+                      : p.lastCorrect
+                        ? `答對 +${p.lastEarned}`
+                        : '答錯';
+                    const cardClass = !answered
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : p.lastCorrect
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800';
+                    const badgeClass = !answered
+                      ? 'bg-amber-200/80 text-amber-900'
+                      : p.lastCorrect
+                        ? 'bg-emerald-200/80 text-emerald-900'
+                        : 'bg-rose-200/80 text-rose-900';
+                    return (
+                      <div
+                        key={p.id}
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${cardClass}`}
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <span>{p.avatar}</span>
+                          <span className="truncate">{p.no}號 {p.name}</span>
+                        </span>
+                        <span className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] ${badgeClass}`}>
+                          {statusLabel}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1732,7 +1823,7 @@ export default function App() {
           <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-sm border border-slate-200 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-bold">
               <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700">
-                第 {roomState.qIndex + 1} / {roomState.questionIds.length} 題
+                {studentCurrentQ.sectionLabel || studentCurrentQ.unit} · 第 {roomState.qIndex + 1} / {roomState.questionIds.length} 題
               </span>
               {roomState.timeLimitSec > 0 && (
                 <span className={`px-3 py-1 rounded-full ${
@@ -1901,8 +1992,10 @@ export default function App() {
         {role === 'review' && !reviewFinished && reviewQuestion && (
           <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-sm border border-slate-200 space-y-6">
             <div className="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-500">
-              <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700">{reviewQuestion.unit}</span>
-              <span>第 {reviewQIndex + 1} / {filteredQuestions.length} 題</span>
+              <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700">
+                {reviewQuestion.sectionLabel || reviewQuestion.unit}
+              </span>
+              <span>第 {reviewQIndex + 1} / {reviewQuestions.length} 題</span>
               <span className="text-amber-600">得分：{reviewScore}</span>
             </div>
 
@@ -1958,7 +2051,7 @@ export default function App() {
                   onClick={handleReviewNext}
                   className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center justify-center gap-1.5 shrink-0"
                 >
-                  {reviewQIndex + 1 < filteredQuestions.length ? '下一題' : '查看成績'} <ArrowRight className="w-4 h-4" />
+                  {reviewQIndex + 1 < reviewQuestions.length ? '下一題' : '查看成績'} <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
             )}
@@ -1971,7 +2064,7 @@ export default function App() {
             <h2 className="text-3xl font-extrabold text-slate-900">單機溫習完成！</h2>
             <div className="text-5xl font-black text-indigo-600">{reviewScore} 分</div>
             <div className="text-sm text-slate-500">
-              滿分 {filteredQuestions.length * 100} 分（答對 {reviewScore / 100} / {filteredQuestions.length} 題）
+              滿分 {reviewQuestions.length * 100} 分（答對 {reviewScore / 100} / {reviewQuestions.length} 題）
             </div>
             <div className="pt-4 flex justify-center gap-3">
               <button
