@@ -218,8 +218,9 @@ export default function App() {
       setBgmActive(false);
       return;
     }
-    const tryStart = () => {
+    const tryStart = (e) => {
       if (!bgmOn) return;
+      if (e?.target?.closest?.('[data-bgm-toggle]')) return;
       soundEngine.startBgm();
       setBgmActive(true);
     };
@@ -949,6 +950,7 @@ export default function App() {
               <Calculator className="w-4 h-4" /> 計算機
             </button>
             <button
+              data-bgm-toggle="true"
               onClick={toggleBgm}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
                 bgmOn && bgmActive
