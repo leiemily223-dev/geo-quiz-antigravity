@@ -282,7 +282,7 @@ export default function App() {
     if (msg.type === 'join') {
       const existsIdx = current.players.findIndex(p => p.id === msg.studentId);
       const existing = existsIdx >= 0 ? current.players[existsIdx] : null;
-      const cleanName = String(msg.name || '').trim().slice(0, 20) || '同學';
+      const cleanName = String(msg.name || '').trim().slice(0, 20);
       const playerObj = {
         id: msg.studentId,
         no: Number(msg.no) || 1,
@@ -795,13 +795,8 @@ export default function App() {
   const handleStudentJoinSubmit = (e) => {
     e?.preventDefault();
     const cleanPin = studentPin.trim();
-    const cleanName = studentName.trim();
     if (!/^\d{4}$/.test(cleanPin)) {
       setStudentError('請輸入 4 位數字房間號碼。');
-      return;
-    }
-    if (!cleanName) {
-      setStudentError('請輸入您的姓名再加入大廳。');
       return;
     }
     setStudentError('');
@@ -1185,8 +1180,14 @@ export default function App() {
                       >
                         <AvatarBadge avatar={p.avatar} color={p.color} size="sm" />
                         <div className="min-w-0 flex-1">
-                          <div className="text-[11px] font-bold opacity-80">{p.no} 號</div>
-                          <div className="text-sm font-extrabold truncate">{p.name}</div>
+                          {p.name ? (
+                            <>
+                              <div className="text-[11px] font-bold opacity-80">{p.no} 號</div>
+                              <div className="text-sm font-extrabold truncate">{p.name}</div>
+                            </>
+                          ) : (
+                            <div className="text-sm font-extrabold">{p.no} 號</div>
+                          )}
                         </div>
                         <button
                           onClick={() => hostRemovePlayer(p.id)}
@@ -1630,11 +1631,11 @@ export default function App() {
                   </select>
                 </div>
                 <div className="col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">姓名</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">姓名（選填）</label>
                   <input
                     value={studentName}
                     onChange={e => setStudentName(e.target.value)}
-                    placeholder="請輸入您的姓名"
+                    placeholder="可不填，直接按學號登入"
                     className="w-full px-4 py-3 rounded-xl border border-slate-300 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
@@ -1648,7 +1649,7 @@ export default function App() {
                     <div>
                       <div className="text-xs font-bold text-slate-500">預覽我的專屬造型</div>
                       <div className="font-extrabold text-slate-800">
-                        {studentNo} 號 {studentName.trim() || '我的名字'}
+                        {studentNo} 號{studentName.trim() ? ` ${studentName.trim()}` : ''}
                       </div>
                     </div>
                   </div>
