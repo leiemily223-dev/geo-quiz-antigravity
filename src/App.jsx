@@ -3,7 +3,8 @@ import {
   Trophy, Users, QrCode, Play, CheckCircle2, XCircle,
   Calculator, Shuffle, BookOpen, Volume2, VolumeX,
   RotateCcw, ArrowRight, Sparkles, Copy, Check, Download,
-  Maximize2, X, Wifi, WifiOff, Clock, Award, LogOut, RefreshCw
+  Maximize2, X, Wifi, WifiOff, Clock, Award, LogOut, RefreshCw,
+  Music, ZoomIn
 } from 'lucide-react';
 import {
   CLASS_SIZE,
@@ -20,6 +21,7 @@ import {
   getClientTopic,
   createMqttClient
 } from './lib/realtime';
+import { soundEngine } from './lib/audio';
 
 const QUESTION_MAP = Object.fromEntries(QUESTIONS.map(q => [q.id, q]));
 
@@ -62,6 +64,30 @@ function PrecipitationChart({ data }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function QuestionImage({ src, caption, compact = false, onZoom }) {
+  if (!src) return null;
+  return (
+    <div className="bg-slate-50 p-3 sm:p-4 rounded-2xl border border-slate-200 text-center space-y-2">
+      <button
+        type="button"
+        onClick={() => onZoom?.({ src, caption })}
+        className="group relative inline-block mx-auto rounded-xl overflow-hidden bg-white border border-slate-200 shadow-sm p-1.5 hover:border-indigo-400 transition"
+        title="點擊放大圖片"
+      >
+        <img
+          src={src}
+          alt={caption || '題目附圖'}
+          className={`${compact ? 'max-h-44' : 'max-h-72 sm:max-h-80'} w-auto max-w-full object-contain mx-auto rounded-lg`}
+        />
+        <span className="absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-slate-900/75 text-white text-[11px] font-bold flex items-center gap-1 opacity-90 group-hover:bg-indigo-600 transition">
+          <ZoomIn className="w-3.5 h-3.5" /> 點擊放大
+        </span>
+      </button>
+      {caption && <div className="text-xs font-bold text-slate-500">{caption}</div>}
     </div>
   );
 }
@@ -135,6 +161,16 @@ export default function App() {
   const [showCalc, setShowCalc] = useState(false);
   const [calcExpr, setCalcExpr] = useState('');
   const [soundOn, setSoundOn] = useState(true);
+  const [bgmOn, setBgmOn] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('mode') !== 'student';
+    } catch {
+      return true;
+    }
+  });
+  const [bgmActive, setBgmActive] = useState(false);
+  const [zoomedImage, setZoomedImage] = useState(null);
   const [copied, setCopied] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
 
@@ -171,21 +207,52 @@ export default function App() {
   const studentJoinUrl = `${baseShareUrl.replace(/\/$/, '')}/?mode=student&pin=${activePin}&b=${hostBrokerIdx}`;
   const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(studentJoinUrl)}`;
 
-  const playBeep = (freq = 660, type = 'sine', dur = 0.14) => {
-    if (!soundOn) return;
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.value = freq;
-      gain.gain.value = 0.07;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + dur);
-    } catch {
-      // 忽略瀏覽器音效限制
+  // 同步音效開關與背景輕音樂（符合瀏覽器首次互動後播放政策）
+  useEffect(() => {
+    soundEngine.setSfxEnabled(soundOn);
+  }, [soundOn]);
+
+  useEffect(() => {
+    if (!bgmOn) {
+      soundEngine.stopBgm();
+      setBgmActive(false);
+      return;
+    }
+    const tryStart = () => {
+      if (!bgmOn) return;
+      soundEngine.startBgm();
+      setBgmActive(true);
+    };
+    window.addEventListener('pointerdown', tryStart, { once: true });
+    window.addEventListener('keydown', tryStart, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', tryStart);
+      window.removeEventListener('keydown', tryStart);
+    };
+  }, [bgmOn]);
+
+  useEffect(() => {
+    return () => {
+      soundEngine.stopBgm();
+    };
+  }, []);
+
+  const toggleBgm = () => {
+    if (bgmOn && bgmActive) {
+      soundEngine.stopBgm();
+      setBgmOn(false);
+      setBgmActive(false);
+    } else {
+      setBgmOn(true);
+      soundEngine.startBgm();
+      setBgmActive(true);
+    }
+  };
+
+  const ensureBgmIfEnabled = () => {
+    if (bgmOn && !soundEngine.isBgmPlaying()) {
+      soundEngine.startBgm();
+      setBgmActive(true);
     }
   };
 
@@ -231,7 +298,7 @@ export default function App() {
         nextPlayers[existsIdx] = playerObj;
       } else {
         nextPlayers.push(playerObj);
-        playBeep(780, 'sine', 0.1);
+        soundEngine.playJoin();
       }
       publishHostState({ ...current, players: nextPlayers });
       return;
@@ -459,7 +526,8 @@ export default function App() {
       lastCorrect: null,
       lastOption: null
     }));
-    playBeep(880, 'sine', 0.16);
+    soundEngine.playStart();
+    ensureBgmIfEnabled();
     publishHostState({
       ...current,
       phase: 'question',
@@ -495,7 +563,7 @@ export default function App() {
         lastCorrect: null,
         lastOption: null
       }));
-      playBeep(760, 'sine', 0.12);
+      soundEngine.playStart();
       publishHostState({
         ...current,
         phase: 'question',
@@ -506,7 +574,7 @@ export default function App() {
         answeredIds: []
       });
     } else {
-      playBeep(980, 'sine', 0.22);
+      soundEngine.playFanfare();
       publishHostState({ ...current, phase: 'finished' });
     }
   };
@@ -761,7 +829,7 @@ export default function App() {
     if (roomState.answeredIds?.includes(studentId)) return;
 
     setStudentPickedOpt(optIdx);
-    playBeep(580, 'sine', 0.1);
+    soundEngine.playSubmit();
     studentMqttRef.current?.publishJson(
       getClientTopic(roomState.pin),
       {
@@ -782,8 +850,12 @@ export default function App() {
     if (reviewSelectedOpt !== null) return;
     setReviewSelectedOpt(idx);
     const isCorrect = idx === reviewQuestion.answer;
-    playBeep(isCorrect ? 660 : 220, isCorrect ? 'sine' : 'sawtooth', 0.16);
-    if (isCorrect) setReviewScore(s => s + 100);
+    if (isCorrect) {
+      soundEngine.playCorrect();
+      setReviewScore(s => s + 100);
+    } else {
+      soundEngine.playWrong();
+    }
   };
 
   const handleReviewNext = () => {
@@ -877,8 +949,19 @@ export default function App() {
               <Calculator className="w-4 h-4" /> 計算機
             </button>
             <button
+              onClick={toggleBgm}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
+                bgmOn && bgmActive
+                  ? 'bg-violet-600 text-white shadow-sm hover:bg-violet-700'
+                  : 'bg-violet-50 text-violet-700 hover:bg-violet-100'
+              }`}
+              title="切換輕鬆柔和背景音樂"
+            >
+              <Music className="w-4 h-4" /> {bgmOn && bgmActive ? '輕音樂：開' : '輕音樂：關'}
+            </button>
+            <button
               onClick={() => setSoundOn(!soundOn)}
-              title={soundOn ? '關閉音效' : '開啟音效'}
+              title={soundOn ? '關閉提示音效' : '開啟提示音效'}
               className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"
             >
               {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
@@ -1141,6 +1224,14 @@ export default function App() {
               {hostCurrentQ.prompt}
             </h2>
 
+            {hostCurrentQ.image && (
+              <QuestionImage
+                src={hostCurrentQ.image}
+                caption={hostCurrentQ.imageCaption}
+                onZoom={setZoomedImage}
+              />
+            )}
+
             {hostCurrentQ.type === 'chart' && hostCurrentQ.data && (
               <PrecipitationChart data={hostCurrentQ.data} />
             )}
@@ -1186,6 +1277,15 @@ export default function App() {
             </div>
 
             <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">{hostCurrentQ.prompt}</h2>
+
+            {hostCurrentQ.image && (
+              <QuestionImage
+                src={hostCurrentQ.image}
+                caption={hostCurrentQ.imageCaption}
+                compact
+                onZoom={setZoomedImage}
+              />
+            )}
 
             {/* 全班作答選項統計柱狀圖 */}
             <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-3">
@@ -1655,6 +1755,14 @@ export default function App() {
               {studentCurrentQ.prompt}
             </h2>
 
+            {studentCurrentQ.image && (
+              <QuestionImage
+                src={studentCurrentQ.image}
+                caption={studentCurrentQ.imageCaption}
+                onZoom={setZoomedImage}
+              />
+            )}
+
             {studentCurrentQ.type === 'chart' && studentCurrentQ.data && (
               <PrecipitationChart data={studentCurrentQ.data} />
             )}
@@ -1800,6 +1908,14 @@ export default function App() {
               {reviewQuestion.prompt}
             </h2>
 
+            {reviewQuestion.image && (
+              <QuestionImage
+                src={reviewQuestion.image}
+                caption={reviewQuestion.imageCaption}
+                onZoom={setZoomedImage}
+              />
+            )}
+
             {reviewQuestion.type === 'chart' && reviewQuestion.data && (
               <PrecipitationChart data={reviewQuestion.data} />
             )}
@@ -1866,6 +1982,35 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* ==================== 圖片放大檢視視窗 ==================== */}
+      {zoomedImage && (
+        <div
+          onClick={() => setZoomedImage(null)}
+          className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-4xl w-full p-4 sm:p-6 relative space-y-3 shadow-2xl"
+          >
+            <button
+              onClick={() => setZoomedImage(null)}
+              className="absolute top-3 right-3 p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700"
+              title="關閉放大檢視"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={zoomedImage.src}
+              alt={zoomedImage.caption || '放大圖片'}
+              className="w-full max-h-[75vh] object-contain rounded-xl bg-white"
+            />
+            {zoomedImage.caption && (
+              <div className="text-center text-sm font-bold text-slate-700">{zoomedImage.caption}</div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ==================== 二維碼投影視窗 ==================== */}
       {showQR && (
